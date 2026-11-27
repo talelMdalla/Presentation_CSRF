@@ -1,0 +1,280 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>CSRF : comprendre l’attaque et s’en protéger</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:wght@600;800&family=Instrument+Sans:wght@400;600&family=JetBrains+Mono:wght@400;700&display=swap" rel="stylesheet">
+<style>
+@property --acc{syntax:'<color>';inherits:true;initial-value:#ff4d5a}
+:root{--bg:#0b1424;--ink:#eaf1f8;--mut:#93a4bb;--atk:#ff4d5a;--def:#27d3b8;--amb:#ffc247;--acc:#ff4d5a}
+*{box-sizing:border-box;margin:0}
+html,body{height:100%;overflow:hidden;background:var(--bg);color:var(--ink);font:400 clamp(15px,1.6vw,23px)/1.5 'Instrument Sans',system-ui,sans-serif}
+body{transition:--acc .9s;background-image:radial-gradient(60vw 60vh at 85% 10%,color-mix(in srgb,var(--acc) 22%,transparent),transparent),linear-gradient(rgba(255,255,255,.035) 1px,transparent 1px),linear-gradient(90deg,rgba(255,255,255,.035) 1px,transparent 1px);background-size:auto,48px 48px,48px 48px}
+body[data-mode=def]{--acc:#27d3b8}
+h1,h2,h3{font-family:'Bricolage Grotesque',sans-serif;line-height:1.05}
+h2{font-size:clamp(28px,4.4vw,62px);font-weight:800;margin-bottom:.5em;letter-spacing:-.02em}
+h3{font-size:1.15em;font-weight:600}
+code,pre{font-family:'JetBrains Mono',monospace}
+.slide{position:absolute;inset:0;padding:7vh 7vw 11vh;display:flex;flex-direction:column;justify-content:center;opacity:0;visibility:hidden;transform:translateX(6vw) scale(.98);transition:opacity .6s,transform .6s,visibility 0s .6s}
+.slide.active{opacity:1;visibility:visible;transform:none;transition:opacity .6s,transform .6s}
+.slide.prev{transform:translateX(-6vw) scale(.98)}
+.active .r{animation:up .7s cubic-bezier(.2,.8,.2,1) both;animation-delay:calc(var(--i,0)*.13s + .2s)}
+@keyframes up{from{opacity:0;transform:translateY(26px)}to{opacity:1;transform:none}}
+.mut{color:var(--mut)} .acc{color:var(--acc)}
+.tag{display:inline-block;border:1px solid var(--acc);color:var(--acc);border-radius:99px;padding:.15em .9em;font-size:.8em;margin-bottom:1.2em}
+.grid{display:grid;gap:2vw;grid-template-columns:repeat(2,1fr)}
+.g3{grid-template-columns:repeat(3,1fr)}
+.card{background:rgba(255,255,255,.045);border-left:4px solid var(--acc);border-radius:6px 14px 14px 6px;padding:1em 1.3em;transition:transform .3s,background .3s}
+.card:hover{transform:translateY(-4px);background:rgba(255,255,255,.08)}
+.card p{color:var(--mut);font-size:.92em;margin-top:.25em}
+pre{background:#060c18;border:1px solid rgba(255,255,255,.1);border-radius:12px;padding:1em 1.2em;font-size:clamp(10.5px,1.2vw,16.5px);line-height:1.6;overflow:auto;white-space:pre}
+.k{color:#ff8fa0}.s{color:#9be9a8}.c{color:#6b7d96}.f{color:#7cc4ff}
+/* hero */
+.hero h1{font-size:clamp(90px,19vw,280px);font-weight:800;letter-spacing:-.04em;color:var(--acc);text-shadow:0 0 60px color-mix(in srgb,var(--acc) 50%,transparent);position:relative;width:max-content}
+.active .hero h1{animation:glitch 1.4s .3s both}
+@keyframes glitch{0%{opacity:0;transform:translateX(-40px) skewX(20deg)}20%{opacity:1;transform:translateX(14px)}30%{transform:translateX(-10px) skewX(-8deg);text-shadow:6px 0 #27d3b8,-6px 0 #ffc247}45%{transform:none;text-shadow:0 0 60px color-mix(in srgb,var(--acc) 50%,transparent)}}
+.sub{font-family:'Bricolage Grotesque';font-size:clamp(20px,2.8vw,40px);max-width:20em;font-weight:600}
+.cookie{position:absolute;right:9vw;top:20vh;font-size:clamp(70px,11vw,170px);animation:orbit 6s ease-in-out infinite;filter:drop-shadow(0 20px 30px rgba(0,0,0,.5))}
+@keyframes orbit{0%,100%{transform:translate(0,0) rotate(0)}25%{transform:translate(-8vw,6vh) rotate(-25deg)}50%{transform:translate(-2vw,16vh) rotate(15deg)}75%{transform:translate(5vw,5vh) rotate(30deg)}}
+/* big quote */
+.def{font-family:'Bricolage Grotesque';font-size:clamp(22px,3.3vw,48px);font-weight:600;line-height:1.2;max-width:24em}
+.def b{background:linear-gradient(transparent 62%,color-mix(in srgb,var(--acc) 55%,transparent) 0);font-weight:800}
+/* flows */
+.row{display:grid;grid-template-columns:1fr 1.6fr 1fr;align-items:center;gap:1.2vw;margin:1.2vh 0}
+.chip{border:1px solid rgba(255,255,255,.2);border-radius:10px;padding:.6em .9em;text-align:center;background:rgba(255,255,255,.05);font-family:'JetBrains Mono';font-size:.8em}
+.chip.bank{border-color:var(--def);color:var(--def)}
+.flow{position:relative;height:4px;background:repeating-linear-gradient(90deg,var(--acc) 0 14px,transparent 14px 28px);animation:mv .8s linear infinite;border-radius:3px}
+.flow::after{content:'🍪';position:absolute;right:-6px;top:-18px;font-size:1.5em}
+.flow small{position:absolute;top:-1.9em;left:0;font-size:.75em;color:var(--mut);background:var(--bg);padding:0 .4em;animation:none;font-family:'JetBrains Mono'}
+@keyframes mv{to{background-position:28px 0}}
+/* attack stage */
+.stage{position:relative;height:clamp(200px,38vh,360px);border:1px dashed rgba(255,255,255,.18);border-radius:16px}
+.node{position:absolute;transform:translate(-50%,-50%);text-align:center;font-size:.8em;transition:filter .4s,transform .4s}
+.node i{display:block;font-style:normal;font-size:2.4em}
+.node.hit{animation:hit .7s 3}
+@keyframes hit{50%{transform:translate(-50%,-50%) scale(1.3);filter:drop-shadow(0 0 22px var(--atk))}}
+.pkt{position:absolute;width:2.6em;height:2.6em;margin:-1.3em;border-radius:50%;display:grid;place-items:center;background:var(--def);box-shadow:0 0 24px var(--def);font-size:.9em;opacity:0;z-index:2}
+.pkt.go{transition:left 1.2s ease-in-out,top 1.2s ease-in-out;opacity:1}
+.pkt.red{background:var(--atk);box-shadow:0 0 28px var(--atk)}.pkt.gray{background:#8798b0;box-shadow:none}
+.steps{list-style:none;padding:0;display:grid;gap:.5em;margin-top:2vh}
+.steps li{padding:.5em 1em;border-radius:10px;color:var(--mut);background:rgba(255,255,255,.03);transition:.4s;font-size:.9em}
+.steps li.on{color:var(--ink);background:color-mix(in srgb,var(--acc) 22%,transparent);transform:translateX(10px)}
+.btn{cursor:pointer;border:1px solid var(--acc);background:transparent;color:var(--ink);font:inherit;font-size:.85em;border-radius:99px;padding:.45em 1.2em;transition:.25s}
+.btn:hover,.btn:focus-visible{background:var(--acc);color:#06101f;outline:none}
+/* impacts */
+.imp{display:flex;gap:1em;align-items:center}.imp span{font-size:2.4em}
+/* conditions */
+.cond{display:flex;gap:1.2em;align-items:center;margin:1.1vh 0;font-size:1.05em}
+.cond b{flex:none;width:2.2em;height:2.2em;border-radius:50%;display:grid;place-items:center;background:var(--acc);color:#06101f;font-family:'Bricolage Grotesque';font-weight:800}
+/* result */
+.res{margin-top:1.2vh;padding:.8em 1.1em;border-radius:12px;min-height:3.2em;font-family:'JetBrains Mono';font-size:.8em;background:rgba(255,255,255,.05);border:1px solid rgba(255,255,255,.12);transition:.3s}
+.res.ok{border-color:var(--def);color:var(--def)}.res.ko{border-color:var(--atk);color:var(--atk)}
+.pill{display:inline-block;padding:.1em .7em;border-radius:99px;font-size:.8em;font-family:'JetBrains Mono';margin-right:.4em}
+.chk li{list-style:none;position:relative;padding-left:1.8em}
+.chk li::before{content:'✓';position:absolute;left:0;color:var(--def);font-weight:700}
+.active .chk li{animation:up .6s both;animation-delay:calc(var(--i)*.15s + .3s)}
+.final{font-size:clamp(60px,10vw,150px);font-family:'Bricolage Grotesque';font-weight:800;color:var(--acc);animation:pulse 2.5s ease-in-out infinite;line-height:1}
+@keyframes pulse{50%{transform:scale(1.04);text-shadow:0 0 50px var(--acc)}}
+/* UI */
+#bar{position:fixed;top:0;left:0;height:4px;background:var(--acc);width:0;transition:width .5s,background .9s;z-index:9}
+#ui{position:fixed;bottom:2.2vh;left:0;right:0;display:flex;justify-content:space-between;align-items:center;padding:0 3vw;z-index:9}
+#dots{display:flex;gap:8px}
+#dots button{width:10px;height:10px;border-radius:50%;border:0;background:rgba(255,255,255,.25);cursor:pointer;padding:0;transition:.3s}
+#dots button.on{background:var(--acc);transform:scale(1.5)}
+.nav{width:42px;height:42px;border-radius:50%;border:1px solid rgba(255,255,255,.25);background:rgba(255,255,255,.06);color:var(--ink);cursor:pointer;font-size:1.1em}
+.nav:hover{background:var(--acc);color:#06101f}
+#cnt{color:var(--mut);font-family:'JetBrains Mono';font-size:.8em;min-width:42px;text-align:right}
+@media(max-width:820px){.grid,.g3{grid-template-columns:1fr}.slide{padding:5vh 6vw 12vh;overflow:auto}.cookie{display:none}.row{grid-template-columns:1fr 1fr 1fr}#dots{display:none}}
+@media(prefers-reduced-motion:reduce){*{animation-duration:.01s!important;transition-duration:.01s!important}}
+</style>
+</head>
+<body data-mode="atk">
+<div id="bar"></div>
+
+<!-- 1 -->
+<section class="slide" data-mode="atk"><div class="hero">
+<div class="tag r">Sécurité des applications web</div>
+<h1>CSRF</h1>
+<p class="sub r" style="--i:3">Cross-Site Request Forgery : quand votre navigateur obéit à un autre site.</p>
+<p class="mut r" style="--i:4;margin-top:1.5em">L’attaque, puis comment s’en protéger.</p></div>
+<div class="cookie">🍪</div></section>
+
+<!-- 2 -->
+<section class="slide" data-mode="atk">
+<div class="tag r" style="width:max-content">Définition</div>
+<p class="def r" style="--i:1">Le CSRF force le navigateur d’un utilisateur <b>déjà connecté</b> à envoyer, <b>à son insu</b>, une requête vers un site de confiance.</p>
+<div class="grid" style="margin-top:4vh">
+<div class="card r" style="--i:3"><h3>L’analogie</h3><p>Vous signez un chèque en blanc. Quelqu’un le remplit à votre place, et la banque l’accepte car la signature est la vôtre.</p></div>
+<div class="card r" style="--i:4"><h3>Le point clé</h3><p>L’attaquant ne vole pas votre mot de passe. Il utilise <b>votre session</b> pour agir en votre nom.</p></div></div></section>
+
+<!-- 3 -->
+<section class="slide" data-mode="atk">
+<h2 class="r">Pourquoi ça marche : le cookie part tout seul</h2>
+<p class="mut r" style="--i:1;max-width:34em">Le navigateur joint automatiquement les cookies d’un site à <b>toute</b> requête vers ce site, même si elle est déclenchée depuis une autre page.</p>
+<div style="margin-top:4vh">
+<div class="row r" style="--i:2"><div class="chip">banque.com/app</div><div class="flow"><small>Cookie: session=a8f3…</small></div><div class="chip bank">banque.com</div></div>
+<div class="row r" style="--i:3"><div class="chip">e-mail piégé</div><div class="flow"><small>Cookie: session=a8f3…</small></div><div class="chip bank">banque.com</div></div>
+<div class="row r" style="--i:4"><div class="chip" style="border-color:var(--atk);color:var(--atk)">evil.com</div><div class="flow"><small>Cookie: session=a8f3…</small></div><div class="chip bank">banque.com</div></div></div>
+<p class="r" style="--i:5;margin-top:3vh">Pour la banque, les trois requêtes se ressemblent. <span class="acc">Elle ne sait pas d’où vient le clic.</span></p></section>
+
+<!-- 4 -->
+<section class="slide" data-mode="atk" id="s4">
+<h2 class="r" style="margin-bottom:.3em">Scénario d’attaque en direct</h2>
+<div class="stage r" style="--i:1">
+<div class="node" style="left:10%;top:55%"><i>🧑‍💻</i>Alice</div>
+<div class="node" style="left:50%;top:15%"><i>😈</i>evil.com</div>
+<div class="node" id="bankN" style="left:90%;top:55%"><i>🏦</i>banque.com</div>
+<div class="pkt" id="pkt">🍪</div></div>
+<ul class="steps r" style="--i:2" id="steps">
+<li>Alice se connecte à banque.com : le cookie de session est stocké.</li>
+<li>Alice ouvre une page piégée (lien, e-mail, publicité).</li>
+<li>La page renvoie un formulaire caché vers banque.com.</li>
+<li>Le navigateur l’envoie avec le cookie d’Alice.</li>
+<li>La banque exécute le virement : 5 000 € vers l’attaquant.</li></ul>
+<div style="margin-top:1.5vh"><button class="btn" id="replay">↻ Rejouer</button></div></section>
+
+<!-- 5 -->
+<section class="slide" data-mode="atk">
+<h2 class="r">À quoi ressemble le piège</h2>
+<div class="grid">
+<div class="r" style="--i:1"><h3 class="mut" style="margin-bottom:.4em">Via GET : une simple image</h3>
+<pre><span class="c">&lt;!-- le navigateur charge l’URL avec le cookie --&gt;</span>
+&lt;<span class="k">img</span> <span class="f">src</span>=<span class="s">"https://banque.com/virement
+  ?to=attaquant&amp;amount=5000"</span>
+  <span class="f">width</span>=<span class="s">"0"</span> <span class="f">height</span>=<span class="s">"0"</span>&gt;</pre></div>
+<div class="r" style="--i:2"><h3 class="mut" style="margin-bottom:.4em">Via POST : formulaire auto-soumis</h3>
+<pre>&lt;<span class="k">form</span> <span class="f">id</span>=<span class="s">"f"</span> <span class="f">method</span>=<span class="s">"POST"</span>
+  <span class="f">action</span>=<span class="s">"https://banque.com/virement"</span>&gt;
+  &lt;<span class="k">input</span> <span class="f">type</span>=<span class="s">"hidden"</span> <span class="f">name</span>=<span class="s">"to"</span>
+         <span class="f">value</span>=<span class="s">"attaquant"</span>&gt;
+&lt;/<span class="k">form</span>&gt;
+&lt;<span class="k">script</span>&gt;f.<span class="f">submit</span>()&lt;/<span class="k">script</span>&gt;</pre></div></div>
+<p class="r mut" style="--i:4;margin-top:3vh">Aucune faille dans le code de la banque n’est nécessaire : seulement l’absence de vérification de l’origine.</p></section>
+
+<!-- 6 -->
+<section class="slide" data-mode="atk">
+<h2 class="r">Ce que l’attaquant peut faire</h2>
+<div class="grid">
+<div class="card imp r" style="--i:1"><span>💸</span><div><h3>Transférer de l’argent</h3><p>Virements, achats, changement de bénéficiaire.</p></div></div>
+<div class="card imp r" style="--i:2"><span>🔑</span><div><h3>Prendre le compte</h3><p>Changer l’e-mail ou le mot de passe, puis réinitialiser l’accès.</p></div></div>
+<div class="card imp r" style="--i:3"><span>🛠️</span><div><h3>Agir comme administrateur</h3><p>Créer un utilisateur, modifier des droits, changer la configuration.</p></div></div>
+<div class="card imp r" style="--i:4"><span>🗑️</span><div><h3>Modifier ou supprimer</h3><p>Posts, données, paramètres, abonnements.</p></div></div></div>
+<p class="r" style="--i:5;margin-top:3vh">Limite : l’attaquant <span class="acc">ne peut pas lire la réponse</span> (Same-Origin Policy). Il agit, il n’espionne pas.</p></section>
+
+<!-- 7 -->
+<section class="slide" data-mode="atk">
+<h2 class="r">Les 3 conditions de l’attaque</h2>
+<div class="cond r" style="--i:1"><b>1</b><div><h3>Une action qui change l’état</h3><span class="mut">virement, changement d’e-mail, suppression</span></div></div>
+<div class="cond r" style="--i:2"><b>2</b><div><h3>Une session portée par un cookie</h3><span class="mut">le navigateur l’envoie automatiquement</span></div></div>
+<div class="cond r" style="--i:3"><b>3</b><div><h3>Des paramètres prévisibles</h3><span class="mut">aucun secret que l’attaquant ne puisse deviner</span></div></div>
+<div class="card r" style="--i:5;margin-top:3vh"><h3>CSRF ≠ XSS</h3><p>XSS : du script malveillant s’exécute <b>dans</b> le site cible. CSRF : un site tiers fait envoyer une requête <b>vers</b> le site cible. On brise le CSRF en rendant la requête impossible à forger.</p></div></section>
+
+<!-- 8 -->
+<section class="slide" data-mode="def">
+<div class="tag r" style="width:max-content">Protection n°1</div>
+<h2 class="r" style="--i:1">Le token CSRF</h2>
+<div class="grid">
+<div class="r" style="--i:2"><p class="mut" style="margin-bottom:.6em">Un secret aléatoire, lié à la session, exigé à chaque requête sensible. evil.com ne peut ni le lire, ni le deviner.</p>
+<pre><span class="c">// 1. Générer et injecter dans le formulaire</span>
+req.session.csrf = crypto.<span class="f">randomBytes</span>(<span class="s">32</span>).<span class="f">toString</span>(<span class="s">'hex'</span>);
+&lt;<span class="k">input</span> <span class="f">type</span>=<span class="s">"hidden"</span> <span class="f">name</span>=<span class="s">"_csrf"</span>
+       <span class="f">value</span>=<span class="s">"{{ csrf }}"</span>&gt;
+
+<span class="c">// 2. Vérifier à la réception</span>
+<span class="k">if</span> (req.body._csrf !== req.session.csrf)
+  <span class="k">return</span> res.<span class="f">sendStatus</span>(<span class="s">403</span>);</pre></div>
+<div class="r" style="--i:3"><h3 style="margin-bottom:.5em">Testez la requête</h3>
+<button class="btn" data-t="ok">Requête d’Alice (avec token)</button>
+<button class="btn" data-t="ko" style="margin-top:.5em">Requête forgée par evil.com</button>
+<div class="res" id="res">Choisissez une requête pour voir la réponse du serveur.</div></div></div></section>
+
+<!-- 9 -->
+<section class="slide" data-mode="def">
+<div class="tag r" style="width:max-content">Protections n°2 et n°3</div>
+<h2 class="r" style="--i:1">SameSite et vérification de l’origine</h2>
+<pre class="r" style="--i:2">Set-Cookie: session=abc123; <span class="k">HttpOnly</span>; <span class="k">Secure</span>; <span class="k">SameSite</span>=<span class="s">Lax</span></pre>
+<div class="grid g3" style="margin-top:2.5vh">
+<div class="card r" style="--i:3"><h3>Strict</h3><p>Cookie jamais envoyé depuis un autre site. Le plus sûr, parfois gênant pour les liens entrants.</p></div>
+<div class="card r" style="--i:4"><h3>Lax</h3><p>Envoyé seulement pour une navigation GET. Bloque les formulaires POST et les images cross-site.</p></div>
+<div class="card r" style="--i:5"><h3>None</h3><p>Toujours envoyé, exige Secure. À éviter pour une session.</p></div></div>
+<p class="r" style="--i:6;margin-top:2.5vh"><span class="pill" style="background:var(--def);color:#06101f">Origin / Referer</span>Rejeter toute requête sensible dont l’en-tête <code>Origin</code> n’est pas votre domaine. SameSite seul ne suffit pas : on combine.</p></section>
+
+<!-- 10 -->
+<section class="slide" data-mode="def">
+<h2 class="r">Défense en profondeur : la checklist</h2>
+<div class="grid">
+<ul class="chk" style="padding:0;display:grid;gap:.9em;align-content:start">
+<li style="--i:1"><b>Jamais de changement d’état en GET.</b> Utiliser POST, PUT, DELETE.</li>
+<li style="--i:2"><b>Double-submit cookie</b> pour les API sans état.</li>
+<li style="--i:3"><b>En-tête personnalisé</b> (X-CSRF-Token) : impose un contrôle CORS.</li>
+<li style="--i:4"><b>Ré-authentification ou CAPTCHA</b> pour les actions critiques.</li></ul>
+<div class="r" style="--i:3"><div class="card"><h3>Les frameworks le font déjà</h3><p>Activez la protection intégrée plutôt que de la recoder.</p>
+<p style="margin-top:.8em"><span class="pill" style="border:1px solid var(--def)">Django csrf_token</span><span class="pill" style="border:1px solid var(--def)">Laravel @csrf</span><span class="pill" style="border:1px solid var(--def)">Spring Security</span><span class="pill" style="border:1px solid var(--def)">csurf / Angular XSRF</span></p></div>
+<div class="card" style="margin-top:2vh"><h3>Côté utilisateur</h3><p>Se déconnecter des sites sensibles, éviter les liens suspects, garder le navigateur à jour.</p></div></div></div></section>
+
+<!-- 11 -->
+<section class="slide" data-mode="def">
+<h2 class="r">À retenir</h2>
+<div class="grid">
+<div class="card r" style="--i:1;border-left-color:var(--atk)"><h3 style="color:var(--atk)">L’attaque</h3><p>Un site tiers fait envoyer une requête au navigateur d’une victime connectée. Le cookie part automatiquement, le serveur est trompé.</p></div>
+<div class="card r" style="--i:2"><h3 class="acc">La défense</h3><p>Token CSRF + cookies SameSite + vérification de l’origine + actions sensibles en POST, avec ré-authentification si besoin.</p></div></div>
+<div style="margin-top:5vh" class="r" style="--i:3"><div class="final">Merci !</div><p class="mut" style="margin-top:.6em">Des questions ?</p></div></section>
+
+<div id="ui">
+<button class="nav" id="pv" aria-label="Précédent">←</button>
+<div id="dots"></div>
+<div style="display:flex;gap:10px;align-items:center"><span id="cnt"></span><button class="nav" id="nx" aria-label="Suivant">→</button></div></div>
+
+<script>
+const S=[...document.querySelectorAll('.slide')],bar=document.getElementById('bar'),dots=document.getElementById('dots'),cnt=document.getElementById('cnt');
+let i=0,timer;
+S.forEach((_,n)=>{const b=document.createElement('button');b.setAttribute('aria-label','Diapo '+(n+1));b.onclick=()=>go(n);dots.appendChild(b)});
+function go(n){
+  n=Math.max(0,Math.min(S.length-1,n));
+  S.forEach((s,k)=>{s.classList.toggle('active',k===n);s.classList.toggle('prev',k<n)});
+  [...dots.children].forEach((d,k)=>d.classList.toggle('on',k===n));
+  document.body.dataset.mode=S[n].dataset.mode;
+  bar.style.width=((n+1)/S.length*100)+'%';
+  cnt.textContent=(n+1)+' / '+S.length;
+  clearTimeout(timer);
+  if(S[n].id==='s4')setTimeout(play,900);
+  i=n;history.replaceState(null,'','#'+(n+1));
+}
+/* attack animation */
+const P={a:[10,55],e:[50,15],b:[90,55]},pk=document.getElementById('pkt'),li=[...document.querySelectorAll('#steps li')],bn=document.getElementById('bankN');
+const T=[['a','b',''],['a','e','gray'],['e','a','red'],['a','b','red'],['b','b','red']];
+function step(k){
+  if(k>=T.length)return;
+  li.forEach((l,j)=>l.classList.toggle('on',j<=k));
+  const [f,t,c]=T[k];
+  pk.className='pkt '+c;pk.style.left=P[f][0]+'%';pk.style.top=P[f][1]+'%';
+  void pk.offsetWidth;pk.classList.add('go');pk.style.left=P[t][0]+'%';pk.style.top=P[t][1]+'%';
+  if(k===4){bn.classList.add('hit');pk.textContent='💸'}
+  timer=setTimeout(()=>step(k+1),1900);
+}
+function play(){clearTimeout(timer);bn.classList.remove('hit');pk.textContent='🍪';pk.className='pkt';li.forEach(l=>l.classList.remove('on'));step(0)}
+document.getElementById('replay').onclick=play;
+/* token tester */
+const res=document.getElementById('res');
+document.querySelectorAll('[data-t]').forEach(b=>b.onclick=()=>{
+  const ok=b.dataset.t==='ok';
+  res.className='res '+(ok?'ok':'ko');
+  res.textContent=ok?'POST /virement  _csrf=9f2c…  →  200 OK : token valide.':'POST /virement  _csrf=(absent)  →  403 Forbidden : token manquant, requête rejetée.';
+});
+/* navigation */
+document.getElementById('nx').onclick=()=>go(i+1);
+document.getElementById('pv').onclick=()=>go(i-1);
+addEventListener('keydown',e=>{
+  if(['ArrowRight','PageDown',' '].includes(e.key)){e.preventDefault();go(i+1)}
+  else if(['ArrowLeft','PageUp'].includes(e.key))go(i-1);
+  else if(e.key==='Home')go(0);else if(e.key==='End')go(S.length-1);
+  else if(e.key==='f'||e.key==='F')document.fullscreenElement?document.exitFullscreen():document.documentElement.requestFullscreen()});
+let x0=null;
+addEventListener('touchstart',e=>x0=e.touches[0].clientX,{passive:true});
+addEventListener('touchend',e=>{if(x0===null)return;const d=e.changedTouches[0].clientX-x0;if(Math.abs(d)>60)go(i+(d<0?1:-1));x0=null});
+go((parseInt(location.hash.slice(1))||1)-1);
+</script>
+</body>
+</html>
